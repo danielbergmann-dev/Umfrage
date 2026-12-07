@@ -4,7 +4,11 @@ create schema if not exists private;
 create table if not exists private.survey_reviewers (user_id uuid primary key references auth.users(id) on delete cascade);
 revoke all on schema private from public, anon, authenticated;
 revoke all on private.survey_reviewers from public, anon, authenticated;
-create or replace function public.is_reviewer() returns boolean language sql stable security definer set search_path = '' as $$
+alter table private.survey_reviewers enable row level security;
+grant usage on schema private to authenticated;
+grant select (user_id) on private.survey_reviewers to authenticated;
+create policy reviewer_own_row on private.survey_reviewers for select to authenticated using (user_id = (select auth.uid()));
+create or replace function public.is_reviewer() returns boolean language sql stable security invoker set search_path = '' as $$
  select exists (select 1 from private.survey_reviewers r where r.user_id = auth.uid());
 $$;
 revoke all on function public.is_reviewer() from public, anon, authenticated;
@@ -31,11 +35,12 @@ alter table public.responses enable row level security;
 revoke all on public.responses from public, anon, authenticated;
 grant insert (id,age,q1,q2,q3,q4,q5,q6,q7,q8,q9) on public.responses to anon;
 grant select on public.responses to authenticated;
-create policy survey_public_submit on public.responses for insert to anon with check (true);
+create policy survey_public_submit on public.responses for insert to anon with check (false); -- closed until approval
 create policy survey_reviewer_read on public.responses for select to authenticated using ((select public.is_reviewer()));
 commit;
 -- Create reviewer accounts in Authentication > Users (disable public signup).
 -- Then for EACH reviewer run this statement with their actual email:
 -- insert into private.survey_reviewers(user_id) select id from auth.users where email = 'AUSWERTUNG@example.com' on conflict do nothing;
+-- To enable submissions after privacy approval: alter policy survey_public_submit on public.responses with check (true);
 -- To stop submissions after the study: revoke insert (id,age,q1,q2,q3,q4,q5,q6,q7,q8,q9) on public.responses from anon;
 -- To delete all responses after the agreed retention period, as project owner: truncate public.responses;
