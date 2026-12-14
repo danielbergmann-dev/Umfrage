@@ -1,3 +1,5 @@
+-- Version 2, safely repeatable; existing responses remain unchanged.
+begin;
 create table if not exists public.responses_v2 (
 id uuid primary key, created_at timestamptz not null default now(),
 age text not null check (age in ('Unter 18 Jahre','18–29 Jahre','30–44 Jahre','45–59 Jahre','60 Jahre oder älter')),
@@ -17,5 +19,14 @@ alter table public.responses_v2 enable row level security;
 revoke all on public.responses_v2 from public,anon,authenticated;
 grant insert (id,age,q1,q2,q3,q4,q5,q6,q7,q8,q9,q10,q11) on public.responses_v2 to anon;
 grant select on public.responses_v2 to authenticated;
+drop policy if exists survey_v2_submit on public.responses_v2;
 create policy survey_v2_submit on public.responses_v2 for insert to anon with check (true);
+drop policy if exists survey_v2_read on public.responses_v2;
 create policy survey_v2_read on public.responses_v2 for select to authenticated using ((select public.is_reviewer()));
+
+commit;
+
+select (select count(*) from public.responses) as bisherige_antworten,
+       (select count(*) from public.responses_v2) as neue_antworten,
+       (select count(*) from private.survey_reviewers) as berechtigte_admins,
+       (select relrowsecurity from pg_class where oid='public.responses_v2'::regclass) as zugriffsschutz_aktiv;
